@@ -219,7 +219,7 @@ async function select(next,replay=false,preservePurchase=replay){
  coverage=0;session=null;measure();session=new LauncherSession(geometry,onHit);sessionSongId=entry.id;impact=null;marker.hidden=true;lastForecast=forecast=null;scene.classList.remove('complete');
  updateLove(progress.favourite(entry));$('save').setAttribute('aria-pressed',progress.favourite(entry));icon($('save').querySelector('.glyph'),'heart',progress.favourite(entry));$('current-game').href=published?config.publicUrl:'/?edition=enhanced&band='+encodeURIComponent(config.bandId)+'&snapshot='+snapshot;
  $('credits').textContent='Artwork: '+(entry.artwork.credit||'owner-supplied artwork')+'. '+[entry.audio.attribution,entry.audio.license,'C1 physical collision study. Music playback is independent.'].filter(Boolean).join(' ');
- await playerLoaded;if(version!==token||disposed)return;
+ if(config.catalogue.art?.enabled){void playerLoaded.then(()=>{if(version===token&&!disposed&&!selecting)draw();});}else await playerLoaded;if(version!==token||disposed)return;
  session.start();
  if(!playerReady)onboarding.interact();
  message(onboarding.stage==='play'?'Press Play to hear the song.':'Pull back the paintball and release to paint.');
