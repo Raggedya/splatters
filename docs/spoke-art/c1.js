@@ -1,3 +1,4 @@
+import {SlingDemo,createSlingPrompt} from './c1-sling-demo.js?v=1';
 import {ArtworkEnquiry} from './c1-art.js';
 import {effectiveBandcamp,loadAmbientMusic,withAmbientMusic} from './c1-ambient.js';
 import {ProgressiveReveal} from './c1-progressive.js';
@@ -58,6 +59,12 @@ function linenBlank(texture){
  return linen;
 }
 const grab=document.createElement('button');grab.className='c1-grab';grab.setAttribute('aria-label','Pull paintball down and release to launch. Arrow keys aim; Space launches.');launcher.append(grab);
+let visitStorage;try{visitStorage=sessionStorage;}catch{}
+const slingDemo=new SlingDemo(visitStorage),slingPrompt=createSlingPrompt(grab);
+function interruptSlingDemo(){if(slingDemo.active){slingDemo.cancel();draw();}}
+for(const type of ['pointerdown','keydown'])document.addEventListener(type,interruptSlingDemo,{capture:true,signal:abort.signal});
+on(window,'blur',interruptSlingDemo);
+on(reduced,'change',()=>{if(reduced.matches)interruptSlingDemo();});
 const projectile=ball.cloneNode();projectile.className='c1-projectile';projectile.hidden=true;scene.append(projectile);const trail=projectile.cloneNode();trail.className='c1-trail';scene.append(trail);
 const gloss=document.createElement('canvas');gloss.id='wet-lighting';$('surface').after(gloss);
 const marker=document.createElement('div');marker.className='c1-impact';marker.hidden=true;object.append(marker);
@@ -135,7 +142,7 @@ function onHit(e){
  }
  paint.impact(e.u,e.v,e.id-stageStartLaunch);
  impact={u:e.u,v:e.v,fieldX:e.u*field.w,fieldY:e.v*field.h,point:e.point,id:e.id};impactAt=session.clock;makeBurst(e);
- renderPaint();message('Canvas hit. Pull the next ball to aim again.');
+ renderPaint();if(!e.automatic)message('Canvas hit. Pull the next ball to aim again.');
 }
 function updateArtPresentation(){
  if(!artEnquiry)return;
@@ -145,7 +152,11 @@ function updateArtPresentation(){
  artPresentation={stage,complete,interacting};
  artEnquiry.update({artwork:artworks[stage],number:stage+1,total:reveal.images,complete,interacting});
 }
-function draw(){if(!geometry||!session||selecting)return;const counted=reportedLaunches.get(session)||0;for(const e of session.events.filter(e=>e.type==='launch'&&!e.automatic&&e.id>counted)){if(!paintingIds.has(session)){
+function draw(){if(!geometry||!session||selecting)return;
+ const guided=!!config?.catalogue.art?.enabled;
+ if(guided&&slingDemo.start(session,{hidden:document.hidden,reduced:reduced.matches})){onboarding.interact();message('');wake();}
+ slingPrompt.update(guided&&slingDemo.phase==='done'&&!session.manual&&session.phase==='ready',geometry);
+ const counted=reportedLaunches.get(session)||0;for(const e of session.events.filter(e=>e.type==='launch'&&!e.automatic&&e.id>counted)){if(!paintingIds.has(session)){
   paintingIds.set(session,eventUUID());
   // The reporting protocol uses this event for a painting session's first action.
   activity('start_painting_click',sessionSongId,paintingIds.get(session));
@@ -174,17 +185,18 @@ function draw(){if(!geometry||!session||selecting)return;const counted=reportedL
  const handoff=reveal.awaitingNextImpact;
  if(handoff&&session.phase==='dragging')handoffCueDismissed=true;
  const showHandoffCue=handoff&&nextSource&&paint.complete&&!handoffCueDismissed&&session.phase==='ready';
- const cue=onboarding.stage==='play'&&playerReady?'play':
+ const cue=slingDemo.active?(slingDemo.phase==='flight'?'':'demonstration'):onboarding.stage==='play'&&playerReady?'play':
   showHandoffCue||(onboarding.stage==='launcher'&&session.tutorial&&session.phase==='ready')?'drag':'';
  let x=geometry.ready.x-11,y=geometry.ready.y-9;
+ if(cue==='demonstration'){x+=session.pull.x;y+=session.pull.y;}
  if(cue==='play'){const r=frame.getBoundingClientRect();x=r.left+49;y=r.bottom+1;}
  updateCue(cue,x,y,handoff&&handoffCueDismissed);
  if(session.clock-impactAt>.65)marker.hidden=true;
 }
-function loop(now){raf=0;if(disposed||document.hidden)return;const dt=last?Math.min(.05,(now-last)/1000):0;last=now;const t=performance.now(),misses=session.misses;session.tick(dt);paintAccumulator+=dt;if(paintAccumulator>=1/PAINT.stepHz){paint.step(Math.min(.1,paintAccumulator));paintAccumulator=0;if(paint.dirty)renderPaint();}if(session.misses>misses)message('Miss — no paint revealed. Let the ball pass, then aim again.');draw();frameCosts.push(performance.now()-t);if(frameCosts.length>600)frameCosts.shift();if(session.phase==='dragging'||session.phase==='flight'||session.phase==='intro'||session.recoilAge<.55||paint.active||bursts.length)raf=requestAnimationFrame(loop);else last=0;}
+function loop(now){raf=0;if(disposed||document.hidden)return;const dt=last?Math.min(.05,(now-last)/1000):0;last=now;const t=performance.now(),misses=session.misses;slingDemo.tick(dt);session.tick(dt);paintAccumulator+=dt;if(paintAccumulator>=1/PAINT.stepHz){paint.step(Math.min(.1,paintAccumulator));paintAccumulator=0;if(paint.dirty)renderPaint();}if(session.misses>misses)message('Miss — no paint revealed. Let the ball pass, then aim again.');draw();frameCosts.push(performance.now()-t);if(frameCosts.length>600)frameCosts.shift();if(slingDemo.active||session.phase==='dragging'||session.phase==='flight'||session.phase==='intro'||session.recoilAge<.55||paint.active||bursts.length)raf=requestAnimationFrame(loop);else last=0;}
 function wake(){if(!raf&&!disposed&&!document.hidden){last=0;raf=requestAnimationFrame(loop);}}
 async function select(next,replay=false,preservePurchase=replay){
- if(selecting)return;artEnquiry?.reset();artPresentation=null;selecting=true;$('error').hidden=true;const version=++token;++renderId;
+ if(selecting)return;if(slingDemo.active)slingDemo.cancel();artEnquiry?.reset();artPresentation=null;selecting=true;$('error').hidden=true;const version=++token;++renderId;
  for(const id of ['next','replay','save'])$(id).disabled=true;grab.disabled=true;
  if(session&&!archivedSessions.has(session)){transitionLog.push(...session.events.map(e=>({...e,songId:sessionSongId})));archivedSessions.add(session);}
  if(!replay){if(session)transitionLog.push({type:'next',songId:sessionSongId,nextSongId:entries[next].id});frame?.remove();frame=null;playerReady=false;}
@@ -251,14 +263,14 @@ function shareFallback(details){shareURL.value=details.url;$('share-note').textC
 on($('share'),'click',()=>{const sharedSong=sessionSongId;activity('share_click',sharedSong);offerShare(navigator,shareDetails(location.href),message,shareFallback).then(result=>{if(result==='native')activity('share_api_resolved',sharedSong);});});
 on($('share-close'),'click',()=>shareDialog.close());
 on($('share-copy'),'click',async()=>{shareURL.focus();shareURL.select();shareURL.setSelectionRange(0,shareURL.value.length);try{if(navigator.clipboard?.writeText){await navigator.clipboard.writeText(shareURL.value);}else if(!document.execCommand('copy'))throw Error('Clipboard unavailable');activity('share_copy',sessionSongId);shareFeedback.textContent='Link copied. '+(shareDetails(shareURL.value).privateLink?'Same Wi-Fi required.':'');}catch{shareFeedback.textContent='Automatic copy is unavailable. Touch and hold the selected link, then choose Copy.';shareURL.focus();shareURL.select();}});
-on(document,'visibilitychange',()=>{if(document.hidden){if(raf)cancelAnimationFrame(raf);raf=0;last=0;session?.cancel();}else{draw();wake();}});
-on(window,'pagehide',()=>{disposed=true;token++;artEnquiry?.dispose();completion.dispose();cueVersion++;cueAnimation?.cancel();cancelAnimationFrame(raf);worker?.terminate();session?.dispose();field?.dispose();observer?.disconnect();tutorial.dispose();abort.abort();projectile.remove();trail.remove();});
+on(document,'visibilitychange',()=>{if(document.hidden){if(raf)cancelAnimationFrame(raf);raf=0;last=0;if(slingDemo.active)slingDemo.cancel();session?.cancel();}else{draw();wake();}});
+on(window,'pagehide',()=>{disposed=true;slingDemo.cancel();slingPrompt.dispose();token++;artEnquiry?.dispose();completion.dispose();cueVersion++;cueAnimation?.cancel();cancelAnimationFrame(raf);worker?.terminate();session?.dispose();field?.dispose();observer?.disconnect();tutorial.dispose();abort.abort();projectile.remove();trail.remove();});
 function fail(e){$('error').hidden=false;$('error').textContent='C1 preview unavailable: '+e.message;}
 (async()=>{if(!/^[a-f0-9-]{36}$/.test(snapshot))throw Error('Invalid snapshot');const r=await fetch(published?'band.json':'/api/previews/'+snapshot,{cache:'no-store'});if(!r.ok)throw Error('Saved preview unavailable');config=await r.json();initialiseAnalytics(config);try{if(published)throw Error('Published metadata is included');const meta=await(await fetch('/cinematic/artist-link.json?snapshot='+snapshot,{cache:'no-store'})).json();if(meta.bandId===config.bandId)config.bandcampArtistUrl=meta.bandcampArtistUrl;}catch{}const ambient=await loadAmbientMusic(config);entries=await eligibleCatalogue(withAmbientMusic(config.catalogue,ambient),{allowSilentMaster:config.catalogue.art?.musicMode==='master',available:async entry=>{const sequence=songArtworks(entry);if(sequence.length>ARTWORK_LIMIT)return false;for(const artwork of sequence){const response=await fetch(artworkURL(artwork),{method:'HEAD',cache:'force-cache',signal:AbortSignal.timeout(5000)});if(!response.ok)return false;}return true;}});if(!entries.length)throw Error('No playable artwork entry');[plaster,relief]=await Promise.all([image('assets/browser/plaster-b1.webp').then(linenBlank),image('assets/browser/paint-relief-b1.webp')]);
  const firstArtist=entries[0].artist,name=config.bandName||(typeof firstArtist==='string'?firstArtist:firstArtist?.name);
  if(name){$('artist-name').textContent=name;$('artist-plaque').title=name;$('artist-plaque').style.setProperty('--name-length',Array.from(name).length);$('artist-plaque').hidden=false;}
  await select(0);observer=new ResizeObserver(measure);observer.observe(stage);
- window.c1={inputForTarget:(u,v)=>inputForTarget(u,v,geometry),get state(){return{artworks:{images:reveal.images,stage:reveal.stage+1,coverages:[...reveal.coverages],overall:reveal.overall,completed:reveal.completed,awaitingNextImpact:reveal.awaitingNextImpact,awaitingSecondImpact:reveal.stage===0&&reveal.awaitingNextImpact,assistance:[...assistanceHistory,paint.state.assistance]},completion:completion.phase,artworkCrop:source?.sourceCrop||null,onboarding:onboarding.stage,phase:selecting?'loading':session.phase,launches:selecting?0:session.launches,hits:selecting?0:session.hits,misses:session.misses,coverage,pull:{...session.pull},ball:session.ball&&structuredClone(session.ball),events:structuredClone(session.events),impact,geometry:structuredClone(geometry),tutorial:session.tutorial,iframe:frame?.src||'',playerReady,selecting,songId:entries[index].id,artworkId:entries[index].artwork.id,activity:[...transitionLog,...(archivedSessions.has(session)?[]:session.events.map(e=>({...e,songId:sessionSongId})))],frameCosts:[...frameCosts],renderCosts:[...renderCosts],purchase:{visible:!$('buy').hidden,url:$('buy').getAttribute('href')},materialWorker:false,paint:paint.state,shadedPixels:material.shadedPixels,renderPending:appliedRender!==renderId,debug,forecast:forecast&&structuredClone(forecast.contact),impactVisible:bursts.length>0};},projectUV(u,v){return project(pointOnPlane(geometry.plane,u,v),geometry.camera);}};
+ window.c1={inputForTarget:(u,v)=>inputForTarget(u,v,geometry),get state(){return{artworks:{images:reveal.images,stage:reveal.stage+1,coverages:[...reveal.coverages],overall:reveal.overall,completed:reveal.completed,awaitingNextImpact:reveal.awaitingNextImpact,awaitingSecondImpact:reveal.stage===0&&reveal.awaitingNextImpact,assistance:[...assistanceHistory,paint.state.assistance]},completion:completion.phase,artworkCrop:source?.sourceCrop||null,onboarding:onboarding.stage,phase:selecting?'loading':session.phase,launches:selecting?0:session.launches,hits:selecting?0:session.hits,misses:session.misses,coverage,pull:{...session.pull},ball:session.ball&&structuredClone(session.ball),events:structuredClone(session.events),impact,geometry:structuredClone(geometry),tutorial:session.tutorial,slingDemo:slingDemo.phase,iframe:frame?.src||'',playerReady,selecting,songId:entries[index].id,artworkId:entries[index].artwork.id,activity:[...transitionLog,...(archivedSessions.has(session)?[]:session.events.map(e=>({...e,songId:sessionSongId})))],frameCosts:[...frameCosts],renderCosts:[...renderCosts],purchase:{visible:!$('buy').hidden,url:$('buy').getAttribute('href')},materialWorker:false,paint:paint.state,shadedPixels:material.shadedPixels,renderPending:appliedRender!==renderId,debug,forecast:forecast&&structuredClone(forecast.contact),impactVisible:bursts.length>0};},projectUV(u,v){return project(pointOnPlane(geometry.plane,u,v),geometry.camera);}};
 })().catch(fail);
 
 function drawTrajectory(){
